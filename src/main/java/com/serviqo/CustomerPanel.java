@@ -149,8 +149,8 @@ final class CustomerPanel extends JPanel {
             try {
                 if (customer == null) {
                     repository.add(details);
-                } else if (!repository.update(customer.id(), details)) {
-                    showError("This customer was already removed.");
+                } else if (!repository.update(customer, details)) {
+                    showError("This customer changed or was removed. Reopen the customer to see the latest details.");
                 }
             } catch (SQLException exception) {
                 showDatabaseError("Could not save the customer.", exception);
@@ -195,11 +195,15 @@ final class CustomerPanel extends JPanel {
         }
 
         try {
-            switch (repository.delete(customer.id())) {
+            switch (repository.delete(customer)) {
                 case DELETED -> refresh();
                 case HAS_VEHICLES -> showError("This customer has a registered vehicle and cannot be deleted.");
                 case MISSING -> {
                     showError("This customer was already removed.");
+                    refresh();
+                }
+                case CHANGED -> {
+                    showError("This customer changed. Review the latest details before deleting.");
                     refresh();
                 }
             }

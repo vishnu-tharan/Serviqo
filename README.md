@@ -48,6 +48,8 @@ java -cp 'target/classes;target/dependency/*' com.serviqo.Main --import-legacy '
 
 The import takes a SQLite snapshot, checks it, and leaves the original file in place. Import refuses to overwrite a database at the new location. If one already exists, keep both databases and back them up before deciding which to use.
 
+The upgrade saves billing and vehicle details for previously completed jobs using the customer and vehicle records available at upgrade time. If those records changed before the upgrade, Serviqo cannot recover the earlier values.
+
 The SQLite database format is unencrypted. For encryption at rest, enable [Windows Device Encryption](https://support.microsoft.com/en-us/windows/security/encryption/device-encryption-in-windows) or BitLocker on the drive holding the database, and verify that protection is active. Keep the recovery key in a safe location and keep old database copies and backups on encrypted storage too. The drive protection complements Windows file permissions and Serviqo staff sign-in.
 
 ## Staff accounts
@@ -74,6 +76,8 @@ Staff permissions apply inside Serviqo. Windows account permissions control dire
 3. Select a row, click **Edit**, and save a change. Close and reopen Serviqo to verify that it was saved.
 4. Try saving with a blank name, an invalid phone number, or an incomplete email address. The form should show a validation message and let you correct the field.
 5. Select a customer, click **Delete**, and confirm. A customer with a registered vehicle is protected from deletion.
+
+If another window changed a customer or vehicle while you were editing it, reopen the record to see the latest values before saving.
 
 `CustomerPanel.java` handles the customer table, search, and forms. `CustomerRepository.java` uses prepared statements to load and save customer records in SQLite.
 
@@ -112,12 +116,14 @@ Staff permissions apply inside Serviqo. Windows account permissions control dire
 3. Click **Print invoice** to open the Windows print dialog. Choose your printer or **Microsoft Print to PDF** if it is installed.
 4. Select a pending, in-progress, or cancelled job and confirm that **Preview invoice** is disabled.
 
+`Completed` jobs retain their billing name, phone number, registration, and vehicle details for future reprints.
+
 `InvoicePrinter.java` builds the preview from the saved job and sends it to the selected printer through Java's built-in printing support.
 
 ## Find past service jobs
 
 1. Open **Service History**. Jobs are listed by most recent service date first.
-2. Enter all or part of a registration number or customer name. Use the **Status** filter to narrow the results further. Choose **All statuses** and clear the search to show every job again.
+2. Enter all or part of a registration number or customer name. For completed jobs, searches match the details saved at completion as well as the current vehicle and owner records. Use the **Status** filter to narrow the results further. Choose **All statuses** and clear the search to show every job again.
 3. Select a row and click **Open job** for the original problem and recorded repair. Click **Parts and labor** for quantities, prices, and totals.
 4. Click **Preview invoice** to reopen the invoice for a completed job. Use **Service Jobs** to update active records.
 

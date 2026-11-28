@@ -57,39 +57,42 @@ final class VehicleRepository {
         try (Connection connection = Database.connect();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             connection.setAutoCommit(false);
-            setDetails(statement, details);
+            setDetails(statement, 1, details);
             StaffAccounts.commitChange(connection, statement.executeUpdate() == 1, "Registered vehicle", null);
         }
     }
 
-    boolean update(long id, Details details) throws SQLException {
+    boolean update(Vehicle original, Details details) throws SQLException {
         StaffAccounts.requireManager();
         String sql = """
                 UPDATE vehicles
                 SET customer_id = ?, registration_number = ?, vehicle_type = ?, brand = ?, model = ?,
                     manufacturing_year = ?, notes = ?
-                WHERE id = ?
+                WHERE id = ? AND customer_id IS ? AND registration_number COLLATE BINARY IS ?
+                  AND vehicle_type IS ? AND brand IS ? AND model IS ? AND manufacturing_year IS ? AND notes IS ?
                 """;
         try (Connection connection = Database.connect();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             connection.setAutoCommit(false);
-            setDetails(statement, details);
-            statement.setLong(8, id);
-            return StaffAccounts.commitChange(connection, statement.executeUpdate() == 1, "Updated vehicle details and owner", id);
+            setDetails(statement, 1, details);
+            statement.setLong(8, original.id());
+            setDetails(statement, 9, original.details());
+            return StaffAccounts.commitChange(connection, statement.executeUpdate() == 1,
+                    "Updated vehicle details and owner", original.id());
         }
     }
 
-    private void setDetails(PreparedStatement statement, Details details) throws SQLException {
-        statement.setLong(1, details.customerId());
-        statement.setString(2, details.registration());
-        statement.setString(3, details.type());
-        statement.setString(4, details.brand());
-        statement.setString(5, details.model());
+    private void setDetails(PreparedStatement statement, int start, Details details) throws SQLException {
+        statement.setLong(start, details.customerId());
+        statement.setString(start + 1, details.registration());
+        statement.setString(start + 2, details.type());
+        statement.setString(start + 3, details.brand());
+        statement.setString(start + 4, details.model());
         if (details.year() == null) {
-            statement.setNull(6, Types.INTEGER);
+            statement.setNull(start + 5, Types.INTEGER);
         } else {
-            statement.setInt(6, details.year());
+            statement.setInt(start + 5, details.year());
         }
-        statement.setString(7, details.notes());
+        statement.setString(start + 6, details.notes());
     }
 }

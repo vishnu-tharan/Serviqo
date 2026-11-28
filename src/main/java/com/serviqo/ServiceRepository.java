@@ -12,11 +12,17 @@ import java.util.Optional;
 final class ServiceRepository {
     private static final String JOB_QUERY = """
             SELECT j.id, j.reported_problem, j.service_description, j.service_date,
-                   j.status, j.completed_at, v.registration_number, v.vehicle_type,
-                   v.brand, v.model, c.name AS owner, c.phone AS owner_phone
+                   j.status, j.completed_at,
+                   COALESCE(saved.registration_number, v.registration_number) AS registration_number,
+                   COALESCE(saved.vehicle_type, v.vehicle_type) AS vehicle_type,
+                   COALESCE(saved.brand, v.brand) AS brand,
+                   COALESCE(saved.model, v.model) AS model,
+                   COALESCE(saved.customer_name, c.name) AS owner,
+                   COALESCE(saved.customer_phone, c.phone) AS owner_phone
             FROM service_jobs j
             JOIN vehicles v ON v.id = j.vehicle_id
             JOIN customers c ON c.id = v.customer_id
+            LEFT JOIN completed_job_details saved ON saved.job_id = j.id
             """;
 
     enum Status {
@@ -177,7 +183,10 @@ final class ServiceRepository {
         StaffAccounts.requireSignedIn();
         String sql = JOB_QUERY + """
                 WHERE (? IS NULL OR j.status = ?)
-                  AND (instr(lower(v.registration_number), lower(?)) > 0 OR instr(lower(c.name), lower(?)) > 0)
+                  AND (instr(lower(v.registration_number), lower(?3)) > 0
+                       OR instr(lower(c.name), lower(?3)) > 0
+                       OR instr(lower(saved.registration_number), lower(?3)) > 0
+                       OR instr(lower(saved.customer_name), lower(?3)) > 0)
                 ORDER BY j.service_date DESC, j.id DESC
                 LIMIT ? OFFSET ?
                 """;
@@ -187,8 +196,7 @@ final class ServiceRepository {
             statement.setString(1, status);
             statement.setString(2, status);
             statement.setString(3, query);
-            statement.setString(4, query);
-            Database.bindPage(statement, 5, offset);
+            Database.bindPage(statement, 4, offset);
             try (ResultSet rows = statement.executeQuery()) {
                 while (rows.next()) {
                     jobs.add(readJob(rows));
@@ -273,7 +281,11 @@ final class ServiceRepository {
             statement.setString(6, job.description());
             String action = newStatus == currentStatus ? "Updated service job repair description"
                     : "Updated service job (" + currentStatus + " to " + newStatus + ")";
-            return StaffAccounts.commitChange(connection, statement.executeUpdate() == 1, action, job.id());
+            boolean changed = statement.executeUpdate() == 1;
+            if (changed && newStatus == Status.COMPLETED) {
+                Database.saveCompletedDetails(connection, job.id());
+            }
+            return StaffAccounts.commitChange(connection, changed, action, job.id());
         }
     }
 

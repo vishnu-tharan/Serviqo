@@ -195,8 +195,8 @@ final class VehiclePanel extends JPanel {
             try {
                 if (vehicle == null) {
                     repository.add(details);
-                } else if (!repository.update(vehicle.id(), details)) {
-                    showError("This vehicle was already removed.");
+                } else if (!repository.update(vehicle, details)) {
+                    showError("This vehicle changed or was removed. Reopen the vehicle to see the latest details.");
                 }
             } catch (SQLiteException exception) {
                 switch (exception.getResultCode()) {

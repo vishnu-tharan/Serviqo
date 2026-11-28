@@ -8,6 +8,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class CustomerRepository {
+    private static final String ORIGINAL_CUSTOMER = """
+            id = ? AND name IS ? AND phone IS ? AND email IS ? AND address IS ? AND created_at IS ?
+            """;
+
     record Customer(long id, String name, String phone, String email, String address, String createdAt) {
     }
 
@@ -15,7 +19,7 @@ final class CustomerRepository {
     }
 
     enum DeleteResult {
-        DELETED, HAS_VEHICLES, MISSING
+        DELETED, HAS_VEHICLES, MISSING, CHANGED
     }
 
     List<Customer> search(String query, long offset) throws SQLException {
@@ -52,44 +56,52 @@ final class CustomerRepository {
         try (Connection connection = Database.connect();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             connection.setAutoCommit(false);
-            setDetails(statement, details);
+            setDetails(statement, 1, details);
             StaffAccounts.commitChange(connection, statement.executeUpdate() == 1, "Added customer", null);
         }
     }
 
-    boolean update(long id, Details details) throws SQLException {
+    boolean update(Customer original, Details details) throws SQLException {
         StaffAccounts.requireManager();
-        String sql = "UPDATE customers SET name = ?, phone = ?, email = ?, address = ? WHERE id = ?";
+        String sql = "UPDATE customers SET name = ?, phone = ?, email = ?, address = ? WHERE " + ORIGINAL_CUSTOMER;
         try (Connection connection = Database.connect();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             connection.setAutoCommit(false);
-            setDetails(statement, details);
-            statement.setLong(5, id);
-            return StaffAccounts.commitChange(connection, statement.executeUpdate() == 1, "Updated customer details", id);
+            setDetails(statement, 1, details);
+            bindOriginal(statement, 5, original);
+            return StaffAccounts.commitChange(connection, statement.executeUpdate() == 1,
+                    "Updated customer details", original.id());
         }
     }
 
-    DeleteResult delete(long id) throws SQLException {
+    DeleteResult delete(Customer original) throws SQLException {
         StaffAccounts.requireManager();
         String deleteSql = """
-                DELETE FROM customers
-                WHERE id = ? AND NOT EXISTS (
+                DELETE FROM customers WHERE
+                """ + ORIGINAL_CUSTOMER + """
+                AND NOT EXISTS (
                     SELECT 1 FROM vehicles WHERE customer_id = customers.id
                 )
                 """;
         try (Connection connection = Database.connect();
              PreparedStatement delete = connection.prepareStatement(deleteSql)) {
             connection.setAutoCommit(false);
-            delete.setLong(1, id);
+            bindOriginal(delete, 1, original);
             DeleteResult result;
             if (delete.executeUpdate() == 1) {
-                StaffAccounts.recordChange(connection, "Deleted customer", id);
+                StaffAccounts.recordChange(connection, "Deleted customer", original.id());
                 result = DeleteResult.DELETED;
             } else {
-                try (PreparedStatement check = connection.prepareStatement("SELECT 1 FROM customers WHERE id = ?")) {
-                    check.setLong(1, id);
+                try (PreparedStatement check = connection.prepareStatement(
+                        "SELECT (" + ORIGINAL_CUSTOMER + ") AS unchanged FROM customers WHERE id = ?")) {
+                    bindOriginal(check, 1, original);
+                    check.setLong(7, original.id());
                     try (ResultSet rows = check.executeQuery()) {
-                        result = rows.next() ? DeleteResult.HAS_VEHICLES : DeleteResult.MISSING;
+                        if (!rows.next()) {
+                            result = DeleteResult.MISSING;
+                        } else {
+                            result = rows.getBoolean("unchanged") ? DeleteResult.HAS_VEHICLES : DeleteResult.CHANGED;
+                        }
                     }
                 }
             }
@@ -98,10 +110,16 @@ final class CustomerRepository {
         }
     }
 
-    private void setDetails(PreparedStatement statement, Details details) throws SQLException {
-        statement.setString(1, details.name());
-        statement.setString(2, details.phone());
-        statement.setString(3, details.email());
-        statement.setString(4, details.address());
+    private void bindOriginal(PreparedStatement statement, int start, Customer original) throws SQLException {
+        statement.setLong(start, original.id());
+        setDetails(statement, start + 1, new Details(original.name(), original.phone(), original.email(), original.address()));
+        statement.setString(start + 5, original.createdAt());
+    }
+
+    private void setDetails(PreparedStatement statement, int start, Details details) throws SQLException {
+        statement.setString(start, details.name());
+        statement.setString(start + 1, details.phone());
+        statement.setString(start + 2, details.email());
+        statement.setString(start + 3, details.address());
     }
 }

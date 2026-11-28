@@ -32,6 +32,15 @@ import org.sqlite.SQLiteOpenMode;
 final class Database {
     private static final String FILE_NAME = "serviqo.db";
     private static final int LOCK_WAIT_MS = 5_000;
+    private static final String SAVE_COMPLETED_DETAILS = """
+            INSERT INTO completed_job_details (job_id, customer_name, customer_phone,
+                                               registration_number, vehicle_type, brand, model)
+            SELECT j.id, c.name, c.phone, v.registration_number, v.vehicle_type, v.brand, v.model
+            FROM service_jobs j
+            JOIN vehicles v ON v.id = j.vehicle_id
+            JOIN customers c ON c.id = v.customer_id
+            WHERE j.status = 'Completed'
+            """;
     static final int PAGE_SIZE = 50;
     static final int NAME = 120;
     static final int PHONE = 40;
@@ -60,6 +69,15 @@ final class Database {
     static void bindPage(PreparedStatement statement, int start, long offset) throws SQLException {
         statement.setInt(start, PAGE_SIZE + 1);
         statement.setLong(start + 1, offset);
+    }
+
+    static void saveCompletedDetails(Connection connection, long jobId) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(SAVE_COMPLETED_DETAILS + "AND j.id = ?")) {
+            statement.setLong(1, jobId);
+            if (statement.executeUpdate() != 1) {
+                throw new SQLException("Could not record the completed job's billing and vehicle details.");
+            }
+        }
     }
 
     static Connection connect() throws SQLException {
@@ -364,6 +382,20 @@ final class Database {
                             CHECK (typeof(unit_price_cents) = 'integer' AND unit_price_cents >= 0)
                     )
                     """.formatted(PART_NAME));
+            statement.executeUpdate("""
+                    CREATE TABLE IF NOT EXISTS completed_job_details (
+                        job_id INTEGER PRIMARY KEY REFERENCES service_jobs(id) ON DELETE RESTRICT,
+                        customer_name TEXT NOT NULL,
+                        customer_phone TEXT NOT NULL,
+                        registration_number TEXT NOT NULL,
+                        vehicle_type TEXT NOT NULL,
+                        brand TEXT NOT NULL,
+                        model TEXT NOT NULL
+                    )
+                    """);
+            statement.executeUpdate(SAVE_COMPLETED_DETAILS + """
+                    AND NOT EXISTS (SELECT 1 FROM completed_job_details WHERE job_id = j.id)
+                    """);
             StaffAccounts.initialize(statement);
             installTextLimits(statement);
             installRecordRules(statement);
