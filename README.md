@@ -2,6 +2,13 @@
 
 Serviqo is a Java desktop application for vehicle service and repair workshops. It stores customers, vehicles, service jobs, and repair charges in SQLite. The dashboard summarizes workshop activity, and staff can search service history and print invoices for completed jobs.
 
+## Windows download
+
+Find the `Serviqo-Windows.zip` asset for `v0.1.0` on the [GitHub Releases page](https://github.com/vishnu-tharan/Serviqo/releases). Extract the whole ZIP and open `Serviqo.exe` from the extracted folder. The Windows x64 package includes Java and SQLite.
+
+- Build commit [`59b9848`](https://github.com/vishnu-tharan/Serviqo/commit/59b9848585553b709976dd1a8d179b4baf4c25de)
+- ZIP SHA-256 `255bf913b52ea02278d8faea644c3e03896e1a85378d56277cc5a0aa37b55ede`
+
 ## Screenshots
 
 The screenshots show a workshop using fictional records from Jaffna and Vavuniya. Click any image to view it at full size.
@@ -25,7 +32,7 @@ The screenshots show a workshop using fictional records from Jaffna and Vavuniya
 | [![Vishnu's Toyota Axio invoice showing a total of Rs. 14,300.00](docs/screenshots/08-invoice.png)](docs/screenshots/08-invoice.png) | [![Two completed service records for Vishnu's Toyota Axio](docs/screenshots/09-service-history.png)](docs/screenshots/09-service-history.png) |
 
 
-## Run on Windows
+## Build from source on Windows
 
 Install JDK 21 and Apache Maven. Open this project folder in VS Code and use its PowerShell terminal, or open PowerShell directly in the project folder. Check the setup with `java -version`, `javac -version`, and `mvn -version`. Maven should report Java 21.
 
