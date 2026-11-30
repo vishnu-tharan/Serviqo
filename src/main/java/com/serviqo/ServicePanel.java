@@ -21,8 +21,8 @@ import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
+import javax.swing.Timer;
 import javax.swing.table.DefaultTableModel;
-import javax.swing.table.TableRowSorter;
 import org.sqlite.SQLiteErrorCode;
 import org.sqlite.SQLiteException;
 
@@ -44,9 +44,9 @@ final class ServicePanel extends JPanel {
         }
     };
     private final JTable table = new JTable(model);
-    private final TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(model);
     private final JComboBox<String> filter = new JComboBox<>();
     private final JTextField search = new JTextField();
+    private final Timer searchTimer;
     private final Main.PageControls pages = new Main.PageControls((controls, offset) -> loadPage(offset));
     private final JLabel count = new JLabel(" ");
     private final JButton detailsButton = new JButton("Open job");
@@ -83,12 +83,12 @@ final class ServicePanel extends JPanel {
             filters.add(searchBar, BorderLayout.NORTH);
             filters.add(filterBar, BorderLayout.SOUTH);
             add(filters, BorderLayout.NORTH);
-            Main.watchSearch(search, pages::reset);
+            searchTimer = Main.watchSearch(search, pages::reset);
         } else {
             add(filterBar, BorderLayout.NORTH);
+            searchTimer = null;
         }
 
-        table.setRowSorter(sorter);
         Main.styleTable(table);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().getColumn(0).setMaxWidth(48);
@@ -147,10 +147,17 @@ final class ServicePanel extends JPanel {
         filter.addActionListener(event -> pages.reset());
     }
 
+    @Override
+    public void removeNotify() {
+        if (searchTimer != null) {
+            searchTimer.stop();
+        }
+        super.removeNotify();
+    }
+
     private ServiceRepository.Job selectedJob() {
         int row = table.getSelectedRow();
-        int modelRow = row < 0 ? -1 : table.convertRowIndexToModel(row);
-        return modelRow < 0 || modelRow >= jobs.size() ? null : jobs.get(modelRow);
+        return row < 0 || row >= jobs.size() ? null : jobs.get(row);
     }
 
     void refresh() {
@@ -175,7 +182,9 @@ final class ServicePanel extends JPanel {
                     job.status().toString(), job.problem()});
         }
         pages.update(offset, jobs.size());
-        count.setText(jobs.isEmpty() ? "No matching service jobs." : table.getRowCount() + " jobs on this page");
+        int shown = table.getRowCount();
+        count.setText(shown == 0 ? "No matching service jobs."
+                : shown == 1 ? "1 job on this page" : shown + " jobs on this page");
     }
 
     private void showNewJob() {
@@ -217,10 +226,12 @@ final class ServicePanel extends JPanel {
                 showDatabaseError("Could not create the service job.", exception);
                 continue;
             }
-            if (filter.getSelectedIndex() != 0) {
-                filter.setSelectedItem(ServiceRepository.Status.PENDING.toString());
+            String pending = ServiceRepository.Status.PENDING.toString();
+            if (filter.getSelectedIndex() != 0 && !pending.equals(filter.getSelectedItem())) {
+                filter.setSelectedItem(pending);
+            } else {
+                refresh();
             }
-            refresh();
             return;
         }
     }
@@ -328,6 +339,8 @@ final class ServicePanel extends JPanel {
                 showError("Invoices are available for completed jobs.");
                 refresh();
             });
+        } catch (IllegalStateException exception) {
+            showError(exception.getMessage());
         } catch (SQLException exception) {
             showDatabaseError("Could not load the invoice.", exception);
         }
@@ -382,7 +395,12 @@ final class ServicePanel extends JPanel {
             add(footer, BorderLayout.SOUTH);
 
             addPart.addActionListener(event -> showPartForm(null));
-            editPart.addActionListener(event -> showPartForm(selectedPart()));
+            editPart.addActionListener(event -> {
+                ServiceRepository.Part selected = selectedPart();
+                if (selected != null) {
+                    showPartForm(selected);
+                }
+            });
             removePart.addActionListener(event -> removeSelectedPart());
             editLabor.addActionListener(event -> showLaborForm());
             partTable.getSelectionModel().addListSelectionListener(event -> updateControls());
@@ -392,7 +410,7 @@ final class ServicePanel extends JPanel {
         private boolean reload() {
             try {
                 costs = repository.loadCosts(jobId);
-            } catch (SQLException exception) {
+            } catch (IllegalStateException | SQLException exception) {
                 costs = null;
                 partModel.setRowCount(0);
                 jobStatus.setText("Charges could not be loaded. Reopen this window to try again.");
@@ -400,7 +418,11 @@ final class ServicePanel extends JPanel {
                 laborTotal.setText("Unavailable");
                 grandTotal.setText("Unavailable");
                 updateControls();
-                databaseError("Could not load charges.", exception);
+                if (exception instanceof SQLException databaseError) {
+                    databaseError("Could not load charges.", databaseError);
+                } else {
+                    chargeError(exception.getMessage());
+                }
                 return false;
             }
             partModel.setRowCount(0);
@@ -430,7 +452,8 @@ final class ServicePanel extends JPanel {
         }
 
         private ServiceRepository.Part selectedPart() {
-            return costs.parts().get(partTable.getSelectedRow());
+            int row = partTable.getSelectedRow();
+            return costs == null || row < 0 || row >= costs.parts().size() ? null : costs.parts().get(row);
         }
 
         private void showPartForm(ServiceRepository.Part part) {
@@ -465,7 +488,7 @@ final class ServicePanel extends JPanel {
 
         private void removeSelectedPart() {
             ServiceRepository.Part part = selectedPart();
-            if (JOptionPane.showConfirmDialog(this, "Remove " + part.details().name() + " from this job?",
+            if (part == null || JOptionPane.showConfirmDialog(this, "Remove " + part.details().name() + " from this job?",
                     "Remove part", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.YES_OPTION) {
                 return;
             }

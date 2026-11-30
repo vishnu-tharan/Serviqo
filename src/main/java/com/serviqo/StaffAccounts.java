@@ -147,6 +147,13 @@ final class StaffAccounts {
         Arrays.fill(actual, (byte) 0);
         Arrays.fill(expected, (byte) 0);
         if (candidate == null || !matches) {
+            if (candidate != null) {
+                try (Connection connection = Database.connect()) {
+                    audit(connection, candidate.id(), "Failed sign-in", null);
+                } catch (SQLException ignored) {
+                    // Still report failed sign-in even if the audit write fails.
+                }
+            }
             return false;
         }
         try (Connection connection = Database.connect()) {
@@ -157,7 +164,15 @@ final class StaffAccounts {
     }
 
     static void signOut() {
+        Session current = session;
         session = null;
+        if (current != null) {
+            try (Connection connection = Database.connect()) {
+                audit(connection, current.id(), "Signed out", null);
+            } catch (SQLException ignored) {
+                // Signing out locally must still succeed even if the database is busy.
+            }
+        }
     }
 
     static boolean isManager() {

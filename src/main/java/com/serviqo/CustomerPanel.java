@@ -15,8 +15,8 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
+import javax.swing.Timer;
 import javax.swing.table.DefaultTableModel;
-import javax.swing.table.TableRowSorter;
 
 final class CustomerPanel extends JPanel {
     private final CustomerRepository repository = new CustomerRepository();
@@ -33,8 +33,8 @@ final class CustomerPanel extends JPanel {
         }
     };
     private final JTable table = new JTable(model);
-    private final TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(model);
     private final JTextField search = new JTextField();
+    private final Timer searchTimer;
     private final Main.PageControls pages = new Main.PageControls((controls, offset) -> loadPage(offset));
     private final JLabel status = new JLabel(" ");
     private final JButton edit = new JButton("Edit");
@@ -53,7 +53,6 @@ final class CustomerPanel extends JPanel {
         searchBar.add(search, BorderLayout.CENTER);
         add(searchBar, BorderLayout.NORTH);
 
-        table.setRowSorter(sorter);
         Main.styleTable(table);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().getColumn(0).setMaxWidth(55);
@@ -76,11 +75,22 @@ final class CustomerPanel extends JPanel {
         add(footer, BorderLayout.SOUTH);
 
         add.addActionListener(event -> showForm(null));
-        edit.addActionListener(event -> showForm(selectedCustomer()));
+        edit.addActionListener(event -> {
+            CustomerRepository.Customer selected = selectedCustomer();
+            if (selected != null) {
+                showForm(selected);
+            }
+        });
         delete.addActionListener(event -> deleteSelectedCustomer());
         table.getSelectionModel().addListSelectionListener(event -> updateSelectionButtons());
         updateSelectionButtons();
-        Main.watchSearch(search, pages::reset);
+        searchTimer = Main.watchSearch(search, pages::reset);
+    }
+
+    @Override
+    public void removeNotify() {
+        searchTimer.stop();
+        super.removeNotify();
     }
 
     void refresh() {
@@ -105,12 +115,14 @@ final class CustomerPanel extends JPanel {
                     customer.email(), customer.address(), customer.createdAt()});
         }
         pages.update(offset, customers.size());
-        status.setText(table.getRowCount() == 0 ? "No matching customers." : table.getRowCount() + " customers on this page");
+        int shown = table.getRowCount();
+        status.setText(shown == 0 ? "No matching customers."
+                : shown == 1 ? "1 customer on this page" : shown + " customers on this page");
     }
 
     private CustomerRepository.Customer selectedCustomer() {
         int row = table.getSelectedRow();
-        return row < 0 ? null : customers.get(table.convertRowIndexToModel(row));
+        return row < 0 || row >= customers.size() ? null : customers.get(row);
     }
 
     private void updateSelectionButtons() {

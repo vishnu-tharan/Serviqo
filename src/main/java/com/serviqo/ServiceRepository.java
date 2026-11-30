@@ -183,10 +183,10 @@ final class ServiceRepository {
         StaffAccounts.requireSignedIn();
         String sql = JOB_QUERY + """
                 WHERE (? IS NULL OR j.status = ?)
-                  AND (instr(lower(v.registration_number), lower(?3)) > 0
-                       OR instr(lower(c.name), lower(?3)) > 0
-                       OR instr(lower(saved.registration_number), lower(?3)) > 0
-                       OR instr(lower(saved.customer_name), lower(?3)) > 0)
+                  AND (instr(fold(v.registration_number), fold(?3)) > 0
+                       OR instr(fold(c.name), fold(?3)) > 0
+                       OR instr(fold(saved.registration_number), fold(?3)) > 0
+                       OR instr(fold(saved.customer_name), fold(?3)) > 0)
                 ORDER BY j.service_date DESC, j.id DESC
                 LIMIT ? OFFSET ?
                 """;
@@ -319,7 +319,7 @@ final class ServiceRepository {
                     long partId = rows.getLong("part_id");
                     if (!rows.wasNull()) {
                         if (parts.size() == Database.PARTS_PER_JOB) {
-                            throw new SQLException("This older job exceeds the " + Database.PARTS_PER_JOB + "-part display limit.");
+                            throw new IllegalStateException("This older job exceeds the " + Database.PARTS_PER_JOB + "-part display limit.");
                         }
                         PartDetails details = new PartDetails(rows.getString("part_name"), rows.getLong("quantity"),
                                 rows.getLong("unit_price_cents"));

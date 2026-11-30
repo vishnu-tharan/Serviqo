@@ -25,6 +25,8 @@ import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.TimeUnit;
+import org.sqlite.Function;
 import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteErrorCode;
 import org.sqlite.SQLiteOpenMode;
@@ -90,7 +92,28 @@ final class Database {
 
     private static Connection connect(Path path) throws SQLException {
         SQLiteConfig config = connectionConfig();
-        return DriverManager.getConnection(url(path), config.toProperties());
+        Connection connection = DriverManager.getConnection(url(path), config.toProperties());
+        try {
+            registerFunctions(connection);
+            return connection;
+        } catch (SQLException exception) {
+            try {
+                connection.close();
+            } catch (SQLException closeException) {
+                exception.addSuppressed(closeException);
+            }
+            throw exception;
+        }
+    }
+
+    private static void registerFunctions(Connection connection) throws SQLException {
+        Function.create(connection, "fold", new Function() {
+            @Override
+            protected void xFunc() throws SQLException {
+                String value = value_text(0);
+                result(value == null ? null : value.toLowerCase(Locale.ROOT));
+            }
+        }, 1, Function.FLAG_DETERMINISTIC);
     }
 
     private static SQLiteConfig connectionConfig() {
@@ -132,6 +155,9 @@ final class Database {
         try (FileChannel channel = FileChannel.open(lockPath, StandardOpenOption.CREATE,
                      StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
              FileLock lock = waitForStartupLock(channel)) {
+            if (!lock.isValid()) {
+                throw new IOException("Could not hold the Serviqo startup lock.");
+            }
             if (legacy != null) {
                 importLegacy(legacy, destination);
             }
@@ -172,7 +198,7 @@ final class Database {
     }
 
     private static Path storageDirectory() throws IOException {
-        boolean windows = System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows");
+        boolean windows = isWindows();
         String base = windows ? System.getenv("LOCALAPPDATA") : System.getProperty("user.home");
         if (base == null || base.isBlank() || !Path.of(base).isAbsolute()) {
             throw new IOException("Serviqo could not locate the user application data directory.");
@@ -225,6 +251,9 @@ final class Database {
             if (!hasPrivateAcl(acl, directory)) {
                 acl.setAcl(expected);
             }
+            if (!hasPrivateAcl(acl, directory) && isWindows()) {
+                disableWindowsInheritance(path, owner.getName(), directory);
+            }
             if (!hasPrivateAcl(acl, directory)) {
                 throw new IOException("Could not verify private access for Serviqo storage.");
             }
@@ -235,11 +264,54 @@ final class Database {
         }
     }
 
+    private static boolean isWindows() {
+        return System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows");
+    }
+
+    private static void disableWindowsInheritance(Path path, String ownerName, boolean directory) throws IOException {
+        String systemRoot = System.getenv("SystemRoot");
+        if (systemRoot == null || systemRoot.isBlank()) {
+            return;
+        }
+        Path icacls = Path.of(systemRoot, "System32", "icacls.exe");
+        if (!Files.isRegularFile(icacls)) {
+            return;
+        }
+        String grant = ownerName + (directory ? ":(OI)(CI)F" : ":F");
+        Process process = new ProcessBuilder(
+                icacls.toString(), path.toString(), "/inheritance:r", "/grant:r", grant)
+                .redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .start();
+        try {
+            if (!process.waitFor(LOCK_WAIT_MS, TimeUnit.MILLISECONDS)) {
+                process.destroyForcibly();
+                throw new IOException("Timed out while setting private Windows permissions for Serviqo storage.");
+            }
+            if (process.exitValue() != 0) {
+                throw new IOException("Could not disable inherited Windows permissions for Serviqo storage.");
+            }
+        } catch (InterruptedException exception) {
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while setting private Windows permissions for Serviqo storage.", exception);
+        }
+    }
+
     private static boolean hasPrivateAcl(AclFileAttributeView acl, boolean directory) throws IOException {
         var owner = acl.getOwner();
         boolean ownerHasAccess = false;
         for (AclEntry entry : acl.getAcl()) {
-            if (entry.type() != AclEntryType.ALLOW || entry.permissions().isEmpty()) {
+            if (entry.permissions().isEmpty()) {
+                continue;
+            }
+            if (entry.type() == AclEntryType.DENY) {
+                if (entry.principal().equals(owner)) {
+                    return false;
+                }
+                continue;
+            }
+            if (entry.type() != AclEntryType.ALLOW) {
                 continue;
             }
             if (entry.principal().equals(owner)) {

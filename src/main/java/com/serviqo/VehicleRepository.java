@@ -23,7 +23,7 @@ final class VehicleRepository {
                        v.brand, v.model, v.manufacturing_year, v.notes, c.name AS owner
                 FROM vehicles v
                 JOIN customers c ON c.id = v.customer_id
-                WHERE instr(lower(v.registration_number), lower(?)) > 0 OR instr(lower(c.name), lower(?)) > 0
+                WHERE instr(fold(v.registration_number), fold(?)) > 0 OR instr(fold(c.name), fold(?)) > 0
                 ORDER BY v.registration_number COLLATE NOCASE, v.id
                 LIMIT ? OFFSET ?
                 """;

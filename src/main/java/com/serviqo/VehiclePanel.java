@@ -16,8 +16,8 @@ import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
+import javax.swing.Timer;
 import javax.swing.table.DefaultTableModel;
-import javax.swing.table.TableRowSorter;
 import org.sqlite.SQLiteException;
 
 final class VehiclePanel extends JPanel {
@@ -47,8 +47,8 @@ final class VehiclePanel extends JPanel {
         }
     };
     private final JTable table = new JTable(model);
-    private final TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(model);
     private final JTextField search = new JTextField();
+    private final Timer searchTimer;
     private final Main.PageControls pages = new Main.PageControls((controls, offset) -> loadPage(offset));
     private final JLabel status = new JLabel(" ");
     private final JButton edit = new JButton("Edit");
@@ -66,7 +66,6 @@ final class VehiclePanel extends JPanel {
         searchBar.add(search, BorderLayout.CENTER);
         add(searchBar, BorderLayout.NORTH);
 
-        table.setRowSorter(sorter);
         Main.styleTable(table);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getColumnModel().getColumn(0).setMaxWidth(48);
@@ -90,13 +89,19 @@ final class VehiclePanel extends JPanel {
         add.addActionListener(event -> showForm(null));
         edit.addActionListener(event -> {
             int row = table.getSelectedRow();
-            if (row >= 0) {
-                showForm(vehicles.get(table.convertRowIndexToModel(row)));
+            if (row >= 0 && row < vehicles.size()) {
+                showForm(vehicles.get(row));
             }
         });
         edit.setEnabled(false);
         table.getSelectionModel().addListSelectionListener(event -> edit.setEnabled(table.getSelectedRow() >= 0));
-        Main.watchSearch(search, pages::reset);
+        searchTimer = Main.watchSearch(search, pages::reset);
+    }
+
+    @Override
+    public void removeNotify() {
+        searchTimer.stop();
+        super.removeNotify();
     }
 
     void refresh() {
@@ -121,7 +126,9 @@ final class VehiclePanel extends JPanel {
                     details.brand(), details.model(), details.year()});
         }
         pages.update(offset, vehicles.size());
-        status.setText(table.getRowCount() == 0 ? "No matching vehicles." : table.getRowCount() + " vehicles on this page");
+        int shown = table.getRowCount();
+        status.setText(shown == 0 ? "No matching vehicles."
+                : shown == 1 ? "1 vehicle on this page" : shown + " vehicles on this page");
     }
 
     private void showForm(VehicleRepository.Vehicle vehicle) {

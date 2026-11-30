@@ -27,7 +27,7 @@ final class CustomerRepository {
         String sql = """
                 SELECT id, name, phone, email, address, created_at
                 FROM customers
-                WHERE instr(lower(name), lower(?)) > 0 OR instr(phone, ?) > 0
+                WHERE instr(fold(name), fold(?)) > 0 OR instr(phone, ?) > 0
                       OR CAST(id AS TEXT) = ?
                 ORDER BY name COLLATE NOCASE, id
                 LIMIT ? OFFSET ?
